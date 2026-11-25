@@ -3996,6 +3996,27 @@ static int clearpad_set_resume_mode(struct clearpad_t *this)
 		LOGI(this, "noise_det irq was enabled\n");
 
 	if (!this->irq_enabled) {
+		if (this->interrupt.count == 0) {
+			struct timespec now, delta;
+			s64 elapsed_ms;
+			const s64 min_settle_ms = 180;
+
+			get_monotonic_boottime(&now);
+			delta = timespec_sub(now,
+					     this->interrupt.handle_first_event_ts);
+			elapsed_ms = (s64)delta.tv_sec * MSEC_PER_SEC +
+				     delta.tv_nsec / NSEC_PER_MSEC;
+			if (elapsed_ms >= 0 && elapsed_ms < min_settle_ms) {
+				unsigned long wait_ms =
+					(unsigned long)(min_settle_ms - elapsed_ms);
+
+				HWLOGI(this,
+				       "analog settle wait %lu ms (elapsed=%lld ms)\n",
+				       wait_ms, elapsed_ms);
+				clearpad_set_delay(wait_ms);
+			}
+		}
+
 		/* F01_RMI_DATA01: Interrupt Status */
 		rc = clearpad_get(SYNF(this, F01_RMI, DATA,
 			this->reg_offset.f01_data01), &interrupt);
