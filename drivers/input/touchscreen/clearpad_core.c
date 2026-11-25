@@ -1012,6 +1012,7 @@ static int clearpad_read_pca_block(struct clearpad_t *this,
 				  u16 block_num, u8 *data);
 static int clearpad_write_pca_block(struct clearpad_t *this,
 				  u16 block_num, u8 *data);
+static int clearpad_read_fingers_f12(struct clearpad_t *this);
 static int clearpad_process_irq(struct clearpad_t *this);
 static int clearpad_flash(struct clearpad_t *this);
 static bool clearpad_process_noise_det_irq(struct clearpad_t *this);
@@ -4024,8 +4025,37 @@ static int clearpad_set_resume_mode(struct clearpad_t *this)
 			LOGE(this, "failed to read interrupt status\n");
 			goto end;
 		}
-		LOGI(this, "ignore interrupt 0x%02x\n", interrupt);
 		clearpad_set_irq(this, true);
+
+		if (this->post_probe.done &&
+		    (interrupt & this->pdt[SYN_F12_2D].irq_mask)) {
+			if (!clearpad_read_fingers_f12(this) &&
+			    this->input->users)
+				input_sync(this->input);
+		} else {
+			LOGI(this, "ignore interrupt 0x%02x\n", interrupt);
+		}
+
+		if (gpio_is_valid(this->pdata->irq_gpio)) {
+			int drain;
+
+			for (drain = 0; drain < 4 &&
+			     gpio_get_value(this->pdata->irq_gpio) == 0;
+			     drain++) {
+				rc = clearpad_get(SYNF(this, F01_RMI, DATA,
+					this->reg_offset.f01_data01),
+					&interrupt);
+				if (rc)
+					break;
+				if (this->post_probe.done &&
+				    (interrupt &
+				     this->pdt[SYN_F12_2D].irq_mask)) {
+					if (!clearpad_read_fingers_f12(this) &&
+					    this->input->users)
+						input_sync(this->input);
+				}
+			}
+		}
 	}
 
 end:
@@ -4473,16 +4503,8 @@ static void clearpad_funcarea_down(struct clearpad_t *this,
 		if (cur->tool == SYN_TOOL_PEN) {
 			cur->tool = MT_TOOL_PEN;
 		} else {
-			/* shift range if glove event */
-			if (cur->tool == SYN_TOOL_GLOVE) {
-				if (cur->z > 0)
-					cur->z += SYN_MAX_Z_VALUE + 1;
-				else
-					cur->z = 0;
-			} else {
-				if (cur->z > SYN_MAX_Z_VALUE)
-					cur->z = SYN_MAX_Z_VALUE;
-			}
+			if (cur->z > SYN_MAX_Z_VALUE)
+				cur->z = SYN_MAX_Z_VALUE;
 			cur->tool = MT_TOOL_FINGER;
 		}
 		valid = idev->users > 0;
@@ -5016,6 +5038,7 @@ static irqreturn_t clearpad_threaded_handler(int irq, void *dev_id)
 	struct clearpad_t *this = dev_id;
 	unsigned long flags;
 	bool locked;
+	int drain_loops = 0;
 
 	get_monotonic_boottime(&this->interrupt.threaded_handler_ts);
 
@@ -5026,17 +5049,27 @@ static irqreturn_t clearpad_threaded_handler(int irq, void *dev_id)
 		HWLOGW(this, "read interrupt status though no power lock\n");
 
 	do {
+		bool attn_low = false;
+
 		(void)clearpad_process_irq(this);
 
+		if (this->dev_active && this->irq_enabled &&
+		    gpio_is_valid(this->pdata->irq_gpio) &&
+		    drain_loops < 8)
+			attn_low = (gpio_get_value(this->pdata->irq_gpio) == 0);
+
 		spin_lock_irqsave(&this->slock, flags);
-		if (likely(!this->irq_pending)) {
+		if (likely(!this->irq_pending && !attn_low)) {
 			this->dev_busy = false;
 			spin_unlock_irqrestore(&this->slock, flags);
 			break;
 		}
-		this->irq_pending = false;
+		if (this->irq_pending)
+			this->irq_pending = false;
+		else
+			drain_loops++;
 		spin_unlock_irqrestore(&this->slock, flags);
-		LOGD(this, "touch irq pending\n");
+		LOGD(this, "touch irq pending (attn_low=%d)\n", attn_low);
 	} while (true);
 
 	if (locked)
