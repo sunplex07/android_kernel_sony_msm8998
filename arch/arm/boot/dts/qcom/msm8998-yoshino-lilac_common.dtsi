@@ -27,6 +27,7 @@
 			preset_x_max = <719>;
 			preset_y_max = <1279>;
 
+			stamina_mode_supported = <0x80000003>;
 			doze_default_time = <35>;
 			doze_glove_mode_time = <35>;
 			doze_cover_mode_time = <35>;

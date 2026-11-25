@@ -370,7 +370,6 @@ BIT_DEF(CALIBRATION_STATE_CALIBRATION_CRC,		0x02, 1);
 	mutex_is_locked(&(L)->lock) ? true : false;	\
 })
 
-
 /*
  * Types
  */
@@ -2726,6 +2725,41 @@ end:
 	return rc;
 }
 
+static int clearpad_wait_for_powerup(struct clearpad_t *this)
+{
+	unsigned int max_ms = this->reset.delay_for_powerup_ms;
+	unsigned int elapsed_ms = 0;
+	const unsigned int min_ms = 30;
+	const unsigned int step_ms = 5;
+	int rc = -EIO;
+
+	if (!gpio_is_valid(this->pdata->irq_gpio) || max_ms <= min_ms) {
+		clearpad_set_delay(max_ms);
+		return clearpad_set_page(this, 0);
+	}
+
+	clearpad_set_delay(min_ms);
+	elapsed_ms = min_ms;
+
+	while (elapsed_ms < max_ms) {
+		if (gpio_get_value(this->pdata->irq_gpio) == 0) {
+			rc = clearpad_set_page(this, 0);
+			if (!rc) {
+				HWLOGI(this, "powerup ready in %u ms\n",
+				       elapsed_ms);
+				return 0;
+			}
+		}
+		clearpad_set_delay(step_ms);
+		elapsed_ms += step_ms;
+	}
+
+	rc = clearpad_set_page(this, 0);
+	HWLOGI(this, "powerup fallback wait %u ms (rc=%d, attn=%d)\n",
+	       elapsed_ms, rc, gpio_get_value(this->pdata->irq_gpio));
+	return rc;
+}
+
 /*
  * @return 1 : initialized
  *         0 : not initialized since interrupt.count != 0
@@ -2750,8 +2784,12 @@ static int clearpad_initialize_if_first_event(struct clearpad_t *this,
 	       ts.tv_sec, ts.tv_nsec);
 
 	for (retry = 0; retry < SYN_RETRY_NUM; retry++) {
-		clearpad_set_delay(this->reset.delay_for_powerup_ms);
-		rc = clearpad_set_page(this, 0);
+		if (retry == 0) {
+			rc = clearpad_wait_for_powerup(this);
+		} else {
+			clearpad_set_delay(this->reset.delay_for_powerup_ms);
+			rc = clearpad_set_page(this, 0);
+		}
 		if (!rc)
 			goto read_pdt;
 	}
@@ -5632,7 +5670,7 @@ enable:
 				this->irq,
 				clearpad_hard_handler,
 				clearpad_threaded_handler,
-				IRQF_TRIGGER_FALLING | IRQF_ONESHOT | IRQF_PERF_CRITICAL,
+				IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
 				this->pdev->dev.driver->name, this);
 	if (rc)
 		LOGE(this, "irq %d busy? <%d>\n", this->irq, rc);
@@ -5642,7 +5680,7 @@ enable:
 					this->noise_det.irq,
 					clearpad_noise_det_hard_handler,
 					clearpad_noise_det_threaded_handler,
-					IRQF_TRIGGER_RISING | IRQF_ONESHOT | IRQF_PERF_CRITICAL,
+					IRQF_TRIGGER_RISING | IRQF_ONESHOT,
 					"clearpad_noise_det", this);
 		if (rc)
 			LOGE(this, "noise_det irq %d busy? <%d>\n",
@@ -7157,7 +7195,6 @@ static int clearpad_fb_notifier_callback(struct notifier_block *self,
 #error Need CONFIG_FB
 #endif
 
-
 /*
  * analog test
  */
@@ -8352,7 +8389,6 @@ static ssize_t clearpad_debug_hwtest_write(struct file *file,
 		guard--; /* remove garbages */
 	}
 
-
 	/* init hwtest log_buf with command */
 	hwt->log_size =
 		scnprintf(hwt->log_buf, sizeof(hwt->log_buf), "%s\n", b);
@@ -9291,7 +9327,7 @@ static int clearpad_probe(struct platform_device *pdev)
 				this->irq,
 				clearpad_hard_handler,
 				clearpad_threaded_handler,
-				IRQF_TRIGGER_FALLING | IRQF_ONESHOT | IRQF_PERF_CRITICAL,
+				IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
 				this->pdev->dev.driver->name, this);
 	if (rc) {
 		HWLOGE(this, "failed to request threaded irq %d (rc=%d)\n",
@@ -9306,7 +9342,7 @@ static int clearpad_probe(struct platform_device *pdev)
 					this->noise_det.irq,
 					clearpad_noise_det_hard_handler,
 					clearpad_noise_det_threaded_handler,
-					IRQF_TRIGGER_RISING | IRQF_ONESHOT | IRQF_PERF_CRITICAL,
+					IRQF_TRIGGER_RISING | IRQF_ONESHOT,
 					"clearpad_noise_det", this);
 		if (rc) {
 			HWLOGE(this, "failed to request threaded irq %d"
