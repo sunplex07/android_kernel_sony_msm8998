@@ -22,7 +22,6 @@
 #include <linux/delay.h>
 #include <linux/fb.h>
 #include <linux/gpio.h>
-#include <linux/input.h>
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -69,7 +68,6 @@ static struct vreg_config vreg_conf[] = {
 
 struct fpc1145_data {
 	struct device *dev;
-	struct input_dev *input;
 	struct pinctrl *fingerprint_pinctrl;
 	struct pinctrl_state *pinctrl_state[ARRAY_SIZE(pctl_names)];
 	struct regulator *vreg[ARRAY_SIZE(vreg_conf)];
@@ -79,6 +77,7 @@ struct fpc1145_data {
 	int ldo_gpio;
 	struct mutex lock;
 	bool prepared;
+	bool irq_wake_enabled;
 	atomic_t wakeup_enabled;
 	struct notifier_block fb_notifier;
 	bool screen_off;
@@ -92,6 +91,25 @@ struct fpc1145_data {
 
 static irqreturn_t fpc1145_irq_handler(int irq, void *handle);
 
+static void fpc1145_set_irq_wake_locked(struct fpc1145_data *fpc1145,
+	bool enable)
+{
+	int irq = gpio_to_irq(fpc1145->irq_gpio);
+
+	if (enable == fpc1145->irq_wake_enabled)
+		return;
+
+	if (enable) {
+		if (!enable_irq_wake(irq))
+			fpc1145->irq_wake_enabled = true;
+		else
+			dev_err(fpc1145->dev, "enable_irq_wake(%d) failed\n", irq);
+	} else {
+		disable_irq_wake(irq);
+		fpc1145->irq_wake_enabled = false;
+	}
+}
+
 static int fpc1145_fb_notifier_cb(struct notifier_block *nb,
 	unsigned long event, void *data)
 {
@@ -104,7 +122,7 @@ static int fpc1145_fb_notifier_cb(struct notifier_block *nb,
 		return NOTIFY_DONE;
 
 	blank = *(int *)evdata->data;
-	fpc1145->screen_off = (blank != FB_BLANK_UNBLANK);
+	WRITE_ONCE(fpc1145->screen_off, blank != FB_BLANK_UNBLANK);
 
 	return NOTIFY_DONE;
 }
@@ -297,7 +315,7 @@ static int device_prepare(struct fpc1145_data *fpc1145, bool enable)
 	mutex_lock(&fpc1145->lock);
 	if (enable && !fpc1145->prepared) {
 
-		fpc1145->prepared = true;
+		WRITE_ONCE(fpc1145->prepared, true);
 		select_pin_ctl(fpc1145, "fpc1145_reset_reset");
 
 		if (fpc1145->vcc_spi) {
@@ -328,8 +346,14 @@ static int device_prepare(struct fpc1145_data *fpc1145, bool enable)
 		usleep_range(PWR_ON_STEP_SLEEP,
 				PWR_ON_STEP_SLEEP + PWR_ON_STEP_RANGE1);
 
+		fpc1145_set_irq_wake_locked(fpc1145, true);
+
 	} else if (!enable && fpc1145->prepared) {
 		rc = 0;
+
+		if (!fpc1145->pm_wakeup)
+			fpc1145_set_irq_wake_locked(fpc1145, false);
+		pm_relax(fpc1145->dev);
 
 		(void)select_pin_ctl(fpc1145, "fpc1145_reset_reset");
 		usleep_range(PWR_ON_STEP_SLEEP,
@@ -347,7 +371,7 @@ exit_1:
 		if (fpc1145->vcc_spi)
 			(void)vreg_setup(fpc1145, "vcc_spi", false);
 exit:
-		fpc1145->prepared = false;
+		WRITE_ONCE(fpc1145->prepared, false);
 	} else {
 		rc = 0;
 	}
@@ -444,18 +468,21 @@ static ssize_t pm_wakeup_set(struct device *device,
 	else
 		return -EINVAL;
 
+	mutex_lock(&fpc1145->lock);
 	if (enable != fpc1145->pm_wakeup) {
 		dev_dbg(fpc1145->dev, "%s enable = %d\n", __func__,
 				enable);
 		fpc1145->pm_wakeup = enable;
 		if (enable) {
-			enable_irq_wake(gpio_to_irq(fpc1145->irq_gpio));
+			fpc1145_set_irq_wake_locked(fpc1145, true);
 		} else {
 			atomic_set(&fpc1145->wakeup_enabled, 0);
-			disable_irq_wake(gpio_to_irq(fpc1145->irq_gpio));
+			if (!fpc1145->prepared)
+				fpc1145_set_irq_wake_locked(fpc1145, false);
 			pm_relax(fpc1145->dev);
 		}
 	}
+	mutex_unlock(&fpc1145->lock);
 	return count;
 }
 static DEVICE_ATTR(pm_wakeup, S_IRUGO | S_IWUSR, pm_wakeup_get, pm_wakeup_set);
@@ -473,7 +500,6 @@ static ssize_t irq_get(struct device *device,
 
 	return scnprintf(buffer, PAGE_SIZE, "%i\n", irq);
 }
-
 
 /**
  * writing to the irq node will just drop a printk message
@@ -511,15 +537,11 @@ static irqreturn_t fpc1145_irq_handler(int irq, void *handle)
 {
 	struct fpc1145_data *fpc1145 = handle;
 
-	if (atomic_read(&fpc1145->wakeup_enabled)) {
+	if (READ_ONCE(fpc1145->screen_off) &&
+	    (READ_ONCE(fpc1145->prepared) ||
+	     atomic_read(&fpc1145->wakeup_enabled))) {
 		pm_wakeup_event(fpc1145->dev, FPC1145_WAKE_HOLD_MS);
-		if (fpc1145->input && fpc1145->screen_off) {
-			input_report_key(fpc1145->input, KEY_WAKEUP, 1);
-			input_sync(fpc1145->input);
-			input_report_key(fpc1145->input, KEY_WAKEUP, 0);
-			input_sync(fpc1145->input);
-		}
-		dev_info(fpc1145->dev, "%s: wakeup mode\n", __func__);
+		dev_dbg(fpc1145->dev, "%s: wakeup hold\n", __func__);
 	} else {
 		dev_dbg(fpc1145->dev, "%s\n", __func__);
 	}
@@ -587,7 +609,6 @@ static int fpc1145_probe(struct platform_device *pdev)
 	if (rc)
 		fpc1145->ldo_gpio = -1;
 
-
 	fpc1145->vcc_spi = of_property_read_bool(dev->of_node,
 			"vcc_spi-supply");
 	fpc1145->vdd_io = of_property_read_bool(dev->of_node,
@@ -636,21 +657,6 @@ static int fpc1145_probe(struct platform_device *pdev)
 	if (rc)
 		goto exit;
 
-	fpc1145->input = devm_input_allocate_device(dev);
-	if (!fpc1145->input) {
-		dev_err(dev, "could not allocate input device\n");
-		rc = -ENOMEM;
-		goto exit;
-	}
-	fpc1145->input->name = "fpc1145";
-	fpc1145->input->dev.parent = dev;
-	input_set_capability(fpc1145->input, EV_KEY, KEY_WAKEUP);
-	rc = input_register_device(fpc1145->input);
-	if (rc) {
-		dev_err(dev, "could not register input device\n");
-		goto exit;
-	}
-
 	fpc1145->fb_notifier.notifier_call = fpc1145_fb_notifier_cb;
 	rc = fb_register_client(&fpc1145->fb_notifier);
 	if (rc) {
@@ -691,8 +697,9 @@ static int fpc1145_remove(struct platform_device *pdev)
 	struct fpc1145_data *fpc1145 = platform_get_drvdata(pdev);
 
 	fb_unregister_client(&fpc1145->fb_notifier);
-	if (fpc1145->pm_wakeup)
-		disable_irq_wake(gpio_to_irq(fpc1145->irq_gpio));
+	mutex_lock(&fpc1145->lock);
+	fpc1145_set_irq_wake_locked(fpc1145, false);
+	mutex_unlock(&fpc1145->lock);
 	device_init_wakeup(fpc1145->dev, false);
 	sysfs_remove_group(&pdev->dev.kobj, &attribute_group);
 	mutex_destroy(&fpc1145->lock);
