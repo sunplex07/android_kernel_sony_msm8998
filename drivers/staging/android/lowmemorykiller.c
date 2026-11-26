@@ -91,7 +91,6 @@ static unsigned long lowmem_deathpending_timeout;
 			pr_info(x);			\
 	} while (0)
 
-
 static DECLARE_WAIT_QUEUE_HEAD(event_wait);
 static DEFINE_SPINLOCK(lmk_event_lock);
 static struct circ_buf event_buffer;
@@ -421,7 +420,10 @@ void tune_lmk_zone_param(struct zonelist *zonelist, int classzone_idx,
 		if (zone_idx > classzone_idx) {
 			if (other_free != NULL)
 				*other_free -= zone_page_state(zone,
-							       NR_FREE_PAGES);
+							       NR_FREE_PAGES) +
+					(zone_page_state(zone,
+					 NR_INDIRECTLY_RECLAIMABLE_BYTES) >>
+					 PAGE_SHIFT);
 			if (other_file != NULL)
 				*other_file -= zone_page_state(zone,
 							       NR_FILE_PAGES)
@@ -564,15 +566,15 @@ static unsigned long lowmem_scan(struct shrinker *s, struct shrink_control *sc)
 	if (!mutex_trylock(&scan_mutex))
 		return 0;
 
-	other_free = global_page_state(NR_FREE_PAGES);
+	other_free = global_page_state(NR_FREE_PAGES) +
+		(global_page_state(NR_INDIRECTLY_RECLAIMABLE_BYTES) >>
+		 PAGE_SHIFT);
 
-	if (global_page_state(NR_SHMEM) + total_swapcache_pages() <
-		global_page_state(NR_FILE_PAGES) + zcache_pages())
-		other_file = global_page_state(NR_FILE_PAGES) + zcache_pages() -
-						global_page_state(NR_SHMEM) -
-						global_page_state(NR_UNEVICTABLE) -
-						total_swapcache_pages();
-	else
+	other_file = global_page_state(NR_FILE_PAGES) + zcache_pages() -
+					global_page_state(NR_SHMEM) -
+					global_page_state(NR_UNEVICTABLE) -
+					total_swapcache_pages();
+	if (other_file < 0)
 		other_file = 0;
 
 	tune_lmk_param(&other_free, &other_file, sc);
@@ -586,6 +588,20 @@ static unsigned long lowmem_scan(struct shrinker *s, struct shrink_control *sc)
 		if (other_free < minfree && other_file < minfree) {
 			min_score_adj = lowmem_adj[i];
 			break;
+		}
+	}
+
+	if (min_score_adj <= 0) {
+		int fg_minfree = min(minfree, 4096);
+		long swap_free = get_nr_swap_pages();
+		long swap_total = total_swap_pages;
+		bool swap_healthy = (swap_total > 0) &&
+				    (swap_free > (swap_total >> 3));
+
+		if (other_free >= fg_minfree || other_file >= fg_minfree ||
+		    swap_healthy) {
+			min_score_adj = (array_size > 1 && lowmem_adj[1] > 0) ?
+					lowmem_adj[1] : 100;
 		}
 	}
 
@@ -846,4 +862,3 @@ module_param_array_named(minfree, lowmem_minfree, uint, &lowmem_minfree_size,
 			 S_IRUGO | S_IWUSR);
 module_param_named(debug_level, lowmem_debug_level, uint, S_IRUGO | S_IWUSR);
 module_param_named(lmk_fast_run, lmk_fast_run, int, S_IRUGO | S_IWUSR);
-
