@@ -1067,7 +1067,6 @@ QDF_STATUS csr_update_channel_list(tpAniSirGlobal pMac)
 				}
 			}
 
-
 			if (CHANNEL_STATE_ENABLE == channel_state)
 				pChanList->chanParam[num_channel].dfsSet =
 					false;
@@ -1896,7 +1895,6 @@ QDF_STATUS csr_create_bg_scan_roam_channel_list(tpAniSirGlobal pMac,
 		     pNeighborRoamInfo->cfgParams.channelInfo.numOfChannels);
 	return status;
 }
-
 
 #ifdef FEATURE_WLAN_ESE
 /**
@@ -9523,7 +9521,6 @@ QDF_STATUS csr_roam_save_connected_infomation(tpAniSirGlobal pMac,
 	return status;
 }
 
-
 bool is_disconnect_pending(tpAniSirGlobal pmac,
 				uint8_t sessionid)
 {
@@ -11073,7 +11070,6 @@ csr_update_key_cmd(tpAniSirGlobal mac_ctx, tCsrRoamSession *session,
 	} /* end of switch */
 	return QDF_STATUS_SUCCESS;
 }
-
 
 static QDF_STATUS csr_roam_issue_set_key_command(tpAniSirGlobal pMac,
 						 uint32_t sessionId,
@@ -12792,7 +12788,6 @@ process_pending_n_exit:
 	sme_process_pending_queue(mac_ctx);
 }
 
-
 static void
 csr_roam_chk_lnk_max_assoc_exceeded(tpAniSirGlobal mac_ctx, tSirSmeRsp *msg_ptr)
 {
@@ -13398,7 +13393,6 @@ QDF_STATUS csr_roam_lost_link(tpAniSirGlobal pMac, uint32_t sessionId,
 	return status;
 }
 
-
 void csr_roam_wm_status_change_complete(tpAniSirGlobal pMac)
 {
 	tListElem *pEntry;
@@ -13471,7 +13465,6 @@ end:
 		csr_roam_wm_status_change_complete(pMac);
 	}
 }
-
 
 /**
  * csr_compute_mode_and_band() - computes dot11mode
@@ -15471,18 +15464,18 @@ bool csr_is_mfpc_capable(struct sDot11fIERSN *rsn)
 static void csr_set_mgmt_enc_type(tCsrRoamProfile *profile,
 	tDot11fBeaconIEs *ies, tSirSmeJoinReq *csr_join_req)
 {
-	sme_debug("mgmt encryption type %d MFPe %d MFPr %d",
-		 profile->mgmt_encryption_type,
-		 profile->MFPEnabled, profile->MFPRequired);
+	bool ap_mfpc = ies ? csr_is_mfpc_capable(&ies->RSN) : false;
 
-	if (profile->MFPEnabled)
+	sme_debug("mgmt encryption type %d MFPe %d MFPc %d MFPr %d ap_mfpc %d",
+		 profile->mgmt_encryption_type,
+		 profile->MFPEnabled, profile->MFPCapable,
+		 profile->MFPRequired, ap_mfpc);
+
+	if ((profile->MFPEnabled && profile->MFPRequired) ||
+	    ((profile->MFPEnabled || profile->MFPCapable) && ap_mfpc))
 		csr_join_req->MgmtEncryptionType =
 					profile->mgmt_encryption_type;
 	else
-		csr_join_req->MgmtEncryptionType = eSIR_ED_NONE;
-	if (profile->MFPEnabled &&
-	   !(profile->MFPRequired) &&
-	   !csr_is_mfpc_capable(&ies->RSN))
 		csr_join_req->MgmtEncryptionType = eSIR_ED_NONE;
 }
 #else
@@ -15997,7 +15990,6 @@ QDF_STATUS csr_send_join_req_msg(tpAniSirGlobal pMac, uint32_t sessionId,
 	} else {
 		pSession->disable_hi_rssi = false;
 	}
-
 
 	do {
 		pSession->joinFailStatusCode.statusCode = eSIR_SME_SUCCESS;
@@ -22840,7 +22832,6 @@ void csr_process_nss_update_req(tpAniSirGlobal mac, tSmeCmd *command)
 	tSirMsgQ msg_return;
 	struct sir_bcn_update_rsp *param;
 	tCsrRoamSession *session;
-
 
 	if (!CSR_IS_SESSION_VALID(mac, command->sessionId)) {
 		sme_err("Invalid session id %d", command->sessionId);
