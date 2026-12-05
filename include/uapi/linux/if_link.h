@@ -152,7 +152,6 @@ enum {
 	__IFLA_MAX
 };
 
-
 #define IFLA_MAX (__IFLA_MAX - 1)
 
 /* backwards compatibility for userspace */
@@ -691,7 +690,6 @@ struct ifla_port_vsi {
 	__u8 pad[3];
 };
 
-
 /* IPoIB section */
 
 enum {
@@ -709,7 +707,6 @@ enum {
 
 #define IFLA_IPOIB_MAX (__IFLA_IPOIB_MAX - 1)
 
-
 /* HSR section */
 
 enum {
@@ -723,5 +720,14 @@ enum {
 };
 
 #define IFLA_HSR_MAX (__IFLA_HSR_MAX - 1)
+
+enum {
+	IFLA_XFRM_UNSPEC,
+	IFLA_XFRM_LINK,
+	IFLA_XFRM_IF_ID,
+	__IFLA_XFRM_MAX
+};
+
+#define IFLA_XFRM_MAX (__IFLA_XFRM_MAX - 1)
 
 #endif /* _UAPI_LINUX_IF_LINK_H */
