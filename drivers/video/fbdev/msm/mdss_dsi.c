@@ -159,10 +159,9 @@ static void mdss_dsi_pm_qos_add_request(struct mdss_dsi_ctrl_pdata *ctrl_pdata)
 
 	mutex_lock(&ctrl_pdata->shared_data->pm_qos_lock);
 	if (!ctrl_pdata->shared_data->pm_qos_req_cnt) {
-		pr_debug("%s: add request irq\n", __func__);
+		pr_debug("%s: add request\n", __func__);
 
-		mdss_dsi_pm_qos_request.type = PM_QOS_REQ_AFFINE_IRQ;
-		mdss_dsi_pm_qos_request.irq = irq_info->irq;
+		mdss_dsi_pm_qos_request.type = PM_QOS_REQ_ALL_CORES;
 		pm_qos_add_request(&mdss_dsi_pm_qos_request,
 			PM_QOS_CPU_DMA_LATENCY, PM_QOS_DEFAULT_VALUE);
 	}
@@ -566,7 +565,6 @@ static int mdss_dsi_get_dt_vreg_data(struct device *dev,
 			goto novreg;
 		}
 	}
-
 
 	for_each_child_of_node(supply_root_node, supply_node) {
 		mp->num_vreg++;
@@ -3894,7 +3892,6 @@ static void mdss_dsi_res_deinit(struct platform_device *pdev)
 		if (dsi_res->ctrl_pdata[i])
 #endif /* CONFIG_FB_MSM_MDSS_SPECIFIC_PANEL */
 
-
 			devm_kfree(&pdev->dev, dsi_res->ctrl_pdata[i]);
 		}
 	}
@@ -4595,7 +4592,6 @@ static int mdss_dsi_parse_ctrl_params(struct platform_device *ctrl_pdev,
 
 	return 0;
 
-
 }
 
 static int mdss_dsi_parse_gpio_params(struct platform_device *ctrl_pdev,
@@ -4911,7 +4907,6 @@ static int __init mdss_dsi_driver_init(void)
 	return ret;
 }
 module_init(mdss_dsi_driver_init);
-
 
 static int mdss_dsi_ctrl_register_driver(void)
 {
