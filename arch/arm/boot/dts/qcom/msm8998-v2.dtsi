@@ -71,8 +71,7 @@
 		<  1670400000 0x04040057 0x08460046 0x2 19 >,
 		<  1747200000 0x0404005b 0x08490049 0x2 20 >,
 		<  1824000000 0x0404005f 0x084c004c 0x3 21 >,
-		<  1900800000 0x04040063 0x094f004f 0x3 22 >,
-		<  2035200000 0x0404006a 0x09550055 0x3 22 >;
+		<  1900800000 0x04040063 0x094f004f 0x3 22 >;
 
 	qcom,perfcl-speedbin0-v0 =
 		<   300000000 0x0004000f 0x01200020 0x1 1 >,
@@ -239,8 +238,7 @@
 		<  1670400 >,
 		<  1747200 >,
 		<  1824000 >,
-		<  1900800 >,
-		<  2035200 >;
+		<  1900800 >;
 
 	qcom,cpufreq-table-4 =
 		<   806400 >,
@@ -330,7 +328,7 @@
 		< 515000000 5 RPM_SMD_REGULATOR_LEVEL_NOM >,
 		< 596000000 6 RPM_SMD_REGULATOR_LEVEL_NOM >,
 		< 670000000 7 RPM_SMD_REGULATOR_LEVEL_TURBO >,
-		< 800000000 8 RPM_SMD_REGULATOR_LEVEL_TURBO >;
+		< 710000000 8 RPM_SMD_REGULATOR_LEVEL_TURBO >;
 	qcom,gfxfreq-mx-speedbin0 =
 		<         0                           0 >,
 		< 180000000 RPM_SMD_REGULATOR_LEVEL_SVS >,
@@ -340,7 +338,7 @@
 		< 515000000 RPM_SMD_REGULATOR_LEVEL_NOM >,
 		< 596000000 RPM_SMD_REGULATOR_LEVEL_NOM >,
 		< 670000000 RPM_SMD_REGULATOR_LEVEL_TURBO >,
-		< 800000000 RPM_SMD_REGULATOR_LEVEL_TURBO >;
+		< 710000000 RPM_SMD_REGULATOR_LEVEL_TURBO >;
 };
 
 &mdss_mdp {
@@ -1025,7 +1023,7 @@
 
 	qcom,corner-frequencies =
 		<180000000 257000000 342000000 414000000
-		 515000000 596000000 670000000 800000000>;
+		 515000000 596000000 670000000 710000000>;
 
 	qcom,cpr-target-quotients =
 		<   0    0    0    0  331  357    0    0
@@ -1199,7 +1197,7 @@
 
 		qcom,gpu-pwrlevel@0 {
 			reg = <0>;
-			qcom,gpu-freq = <800000000>;
+			qcom,gpu-freq = <710000000>;
 			qcom,bus-freq = <13>;
 			qcom,bus-min = <12>;
 			qcom,bus-max = <13>;

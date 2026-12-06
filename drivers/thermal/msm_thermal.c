@@ -3127,10 +3127,15 @@ static int __ref update_offline_cores(int val)
 			ret = device_offline(cpu_dev);
 			if (ret < 0) {
 				cpus_offlined &= ~BIT(cpu);
-				pr_err_ratelimited(
-					"Unable to offline CPU%d. err:%d\n",
-					cpu, ret);
-				pend_hotplug_req = true;
+				if (ret == -EINVAL) {
+					pr_debug("Skipping permanent offline refusal for CPU%d (err:%d)\n",
+						cpu, ret);
+				} else {
+					pr_err_ratelimited(
+						"Unable to offline CPU%d. err:%d\n",
+						cpu, ret);
+					pend_hotplug_req = true;
+				}
 			} else {
 				pr_debug("Offlined CPU%d\n", cpu);
 			}

@@ -497,7 +497,6 @@ int kgsl_devfreq_del_notifier(struct device *dev, struct notifier_block *nb)
 }
 EXPORT_SYMBOL(kgsl_devfreq_del_notifier);
 
-
 /*
  * kgsl_busmon_get_dev_status - devfreq_dev_profile.get_dev_status callback
  * @dev: see devfreq.h
@@ -616,9 +615,8 @@ int kgsl_busmon_target(struct device *dev, unsigned long *freq, u32 flags)
 
 int kgsl_busmon_get_cur_freq(struct device *dev, unsigned long *freq)
 {
-	return 0;
+	return kgsl_devfreq_get_cur_freq(dev, freq);
 }
-
 
 /*
  * kgsl_pwrscale_init - Initialize pwrscale.
